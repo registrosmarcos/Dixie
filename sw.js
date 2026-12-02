@@ -1,4 +1,4 @@
-const CACHE_NAME = 'app-dixie-v4';
+const CACHE_NAME = 'app-dixie-v5';
 const APP_SHELL = [
   './',
   './index.html',

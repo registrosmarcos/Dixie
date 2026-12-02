@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>App-Dixie — Pruebas Unitarias</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin: 28px auto; padding: 0 16px; background: #f8fafc; color: #0f172a; }
+    h1 { margin-bottom: 6px; }
+    .summary { padding: 14px 18px; border-radius: 12px; font-weight: 800; font-size: 16px; margin: 16px 0; }
+    .summary.pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .summary.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .case { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 12px; }
+    .ok { color: #16a34a; font-weight: 700; }
+    .err { color: #dc2626; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Tests del Motor de Pagas (App-Dixie)</h1>
+  <p>Verifica reglas de ciclo mensual, topes en 0 €, día en curso, exenciones, rechazos, rachas y distancias GPS.</p>
+  <div id="test-summary" class="summary">Ejecutando...</div>
+  <div id="test-results"></div>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/allowance.js"></script>
+  <script src="../js/notifications.js"></script>
+  <script>
+    (function () {
+      const A = window.AppDixie.Allowance;
+      const N = window.AppDixie.Notifications;
+      const members = window.AppDixie.CONFIG.DEFAULT_MEMBERS;
+      const emma = members.find(function (m) { return m.id === 'emma'; });
+      const clara = members.find(function (m) { return m.id === 'clara'; });
+      const matias = members.find(function (m) { return m.id === 'matias'; });
+      const papa = members.find(function (m) { return m.id === 'papa'; });
+
+      const results = [];
+      function test(name, fn) {
+        try {
+          fn();
+          results.push({ name: name, ok: true });
+        } catch (e) {
+          results.push({ name: name, ok: false, error: e.message });
+        }
+      }
+
+      function assertEqual(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error((label || 'Valor') + ': esperado ' + expected + ', obtenido ' + actual);
+        }
+      }
+
+      function buildWalksForDays(memberId, year, month, dayList, status) {
+        return dayList.map(function (d) {
+          return {
+            id: memberId + '_' + d,
+            memberId: memberId,
+            dateKey: A.makeDateKey(year, month, d),
+            status: status || 'valid'
+          };
+        });
+      }
+
+      // 1. Emma mes completo perfecto: 90 €, 0 fallos
+      test('1. Emma mes completo perfecto (90 €)', function () {
+        const all30 = [];
+        for (let d = 1; d <= 30; d++) all30.push(d);
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('emma', 2026, 11, all30),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(sum.balance, 90, 'balance');
+        assertEqual(sum.missedDays, 0, 'missedDays');
+        assertEqual(sum.doneDays, 30, 'doneDays');
+      });
+
+      // 2. Emma 3 días fallados -> 90 - 27 = 63 €
+      test('2. Emma 3 días fallados (63 €)', function () {
+        const days = [];
+        for (let d = 1; d <= 30; d++) {
+          if (d !== 5 && d !== 12 && d !== 20) days.push(d);
+        }
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('emma', 2026, 11, days),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(sum.missedDays, 3, 'missedDays');
+        assertEqual(sum.balance, 63, 'balance');
+      });
+
+      // 3. Emma 10 días fallados -> 0 € exacto
+      test('3. Emma 10 días fallados (0 € exacto)', function () {
+        const days = [];
+        for (let d = 11; d <= 30; d++) days.push(d);
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('emma', 2026, 11, days),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(sum.missedDays, 10, 'missedDays');
+        assertEqual(sum.balance, 0, 'balance');
+      });
+
+      // 4. Emma 15 días fallados -> tope 0 € (nunca negativo)
+      test('4. Emma 15 días fallados (tope mínimo 0 €, nunca negativo)', function () {
+        const days = [];
+        for (let d = 16; d <= 30; d++) days.push(d);
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('emma', 2026, 11, days),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(sum.missedDays, 15, 'missedDays');
+        assertEqual(sum.rawDeduction, 135, 'rawDeduction');
+        assertEqual(sum.balance, 0, 'balance');
+        assertEqual(sum.effectiveDeduction, 90, 'effectiveDeduction');
+      });
+
+      // 5. Clara 4 días fallados (30 €) y 12 días fallados (0 €)
+      test('5. Clara 4 días fallados (30 €) y 12 fallados (0 €)', function () {
+        const d26 = [];
+        for (let d = 5; d <= 30; d++) d26.push(d);
+        const s1 = A.calculateMonthlySummary({
+          member: clara,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('clara', 2026, 11, d26),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(s1.balance, 30, 'Clara 4 fallos');
+
+        const d18 = [];
+        for (let d = 13; d <= 30; d++) d18.push(d);
+        const s2 = A.calculateMonthlySummary({
+          member: clara,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('clara', 2026, 11, d18),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(s2.balance, 0, 'Clara 12 fallos');
+      });
+
+      // 6. Matías 5 días fallados (15 €) y 11 fallados (0 €)
+      test('6. Matías 5 días fallados (15 €) y 11 fallados (0 €)', function () {
+        const d25 = [];
+        for (let d = 6; d <= 30; d++) d25.push(d);
+        const s1 = A.calculateMonthlySummary({
+          member: matias,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('matias', 2026, 11, d25),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(s1.balance, 15, 'Matías 5 fallos');
+
+        const d19 = [];
+        for (let d = 12; d <= 30; d++) d19.push(d);
+        const s2 = A.calculateMonthlySummary({
+          member: matias,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('matias', 2026, 11, d19),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 12, 0)
+        });
+        assertEqual(s2.balance, 0, 'Matías 11 fallos');
+      });
+
+      // 7. Día actual en curso sin paseo -> today_pending, NO descuenta
+      test('7. Día actual sin paseo NO descuenta todavía', function () {
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 12,
+          walks: [],
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 23, 15)
+        });
+        assertEqual(sum.todayStatus, 'today_pending', 'todayStatus');
+        assertEqual(sum.missedDays, 0, 'missedDays');
+        assertEqual(sum.balance, 90, 'balance');
+      });
+
+      // 8. Día actual con paseo válido -> done, NO descuenta
+      test('8. Día actual con paseo válido pasa a done', function () {
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 12,
+          walks: buildWalksForDays('emma', 2026, 12, [1], 'valid'),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 20, 0)
+        });
+        assertEqual(sum.todayStatus, 'done', 'todayStatus');
+        assertEqual(sum.doneDays, 1, 'doneDays');
+        assertEqual(sum.balance, 90, 'balance');
+      });
+
+      // 9. Día pasado con paseo rejected -> descuenta como fallado
+      test('9. Día pasado con paseo invalidado (rejected) descuenta', function () {
+        const walks = buildWalksForDays('clara', 2026, 12, [1, 2, 3], 'valid');
+        walks[1].status = 'rejected';
+        const sum = A.calculateMonthlySummary({
+          member: clara,
+          year: 2026,
+          month: 12,
+          walks: walks,
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 4, 10, 0)
+        });
+        assertEqual(sum.doneDays, 2, 'doneDays');
+        assertEqual(sum.missedDays, 1, 'missedDays');
+        assertEqual(sum.balance, 45, 'balance');
+      });
+
+      // 10. Día pasado con exención -> exempt, NO descuenta
+      test('10. Día pasado con exención no descuenta', function () {
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 12,
+          walks: buildWalksForDays('emma', 2026, 12, [1, 3], 'valid'),
+          exemptions: [{ memberId: 'emma', dateKey: '2026-12-02', reason: 'Enferma' }],
+          referenceDate: new Date(2026, 11, 4, 10, 0)
+        });
+        assertEqual(sum.exemptDays, 1, 'exemptDays');
+        assertEqual(sum.missedDays, 0, 'missedDays');
+        assertEqual(sum.balance, 90, 'balance');
+      });
+
+      // 11. Días por mes (bisiesto y no bisiesto)
+      test('11. Días por mes (Febrero bisiesto 2024 = 29, 2026 = 28, Nov = 30)', function () {
+        assertEqual(A.getDaysInMonth(2024, 2), 29, 'Feb 2024');
+        assertEqual(A.getDaysInMonth(2026, 2), 28, 'Feb 2026');
+        assertEqual(A.getDaysInMonth(2026, 11), 30, 'Nov 2026');
+        assertEqual(A.getDaysInMonth(2026, 12), 31, 'Dic 2026');
+      });
+
+      // 12. Mes futuro -> 0 descuentos, saldo completo
+      test('12. Mes futuro devuelve saldo completo y 0 descuentos', function () {
+        const sum = A.calculateMonthlySummary({
+          member: matias,
+          year: 2027,
+          month: 1,
+          walks: [],
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 1, 10, 0)
+        });
+        assertEqual(sum.missedDays, 0, 'missedDays');
+        assertEqual(sum.balance, 30, 'balance');
+      });
+
+      // 13. trackingStartDate a mitad de mes no descuenta días previos
+      test('13. trackingStartDate a mitad de mes excluye días previos', function () {
+        const sum = A.calculateMonthlySummary({
+          member: emma,
+          year: 2026,
+          month: 12,
+          walks: buildWalksForDays('emma', 2026, 12, [10, 11], 'valid'),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 12, 10, 0),
+          trackingStartDate: '2026-12-10'
+        });
+        assertEqual(sum.missedDays, 0, 'missedDays');
+        assertEqual(sum.balance, 90, 'balance');
+        assertEqual(sum.days[0].status, 'not_started', 'day 1 status');
+      });
+
+      // 14. Racha consecutiva (calculateStreak)
+      test('14. Racha calcula correctamente días consecutivos con hoy pendiente y exenciones', function () {
+        const walks = buildWalksForDays('emma', 2026, 12, [1, 2, 4], 'valid');
+        const exemptions = [{ memberId: 'emma', dateKey: '2026-12-03', reason: 'Exento' }];
+        // Ref = Dec 5 (today pending): Dec 4 valid + Dec 3 exempt (keeps alive) + Dec 2 valid + Dec 1 valid = 3 walks
+        const streak = A.calculateStreak({
+          memberId: 'emma',
+          walks: walks,
+          exemptions: exemptions,
+          referenceDate: new Date(2026, 11, 5, 11, 0)
+        });
+        assertEqual(streak, 3, 'streak');
+      });
+
+      // 15. Haversine distance
+      test('15. haversineMeters calcula distancia realista', function () {
+        assertEqual(A.haversineMeters(40.4153, -3.6845, 40.4153, -3.6845), 0, 'mismo punto');
+        const oneDegLat = A.haversineMeters(40.0, -3.0, 41.0, -3.0);
+        if (oneDegLat < 110000 || oneDegLat > 112000) {
+          throw new Error('1 grado de latitud fuera de rango esperado: ' + oneDegLat);
+        }
+      });
+
+      // 16. formatLocalDate no sufre corrimiento UTC a las 23:45
+      test('16. formatLocalDate mantiene día local exacto a las 23:45', function () {
+        const late = new Date(2026, 11, 1, 23, 45, 0);
+        assertEqual(A.formatLocalDate(late), '2026-12-01', 'fecha local');
+      });
+
+      // 17. Pendientes excluye paseos válidos y días exentos
+      test('17. getPendingChildrenForDate excluye hijos con paseo válido o exención', function () {
+        const pending = N.getPendingChildrenForDate({
+          members: members,
+          walks: [{ memberId: 'clara', dateKey: '2026-12-01', status: 'valid' }],
+          exemptions: [{ memberId: 'matias', dateKey: '2026-12-01', reason: 'Enfermo' }],
+          dateKey: '2026-12-01'
+        });
+        assertEqual(pending.length, 1, 'pending count');
+        assertEqual(pending[0].id, 'emma', 'pending child');
+      });
+
+      // 18. Hijo antes de las 19:30 no recibe aviso ni banner
+      test('18. Hijo pendiente antes de las 19:30 no recibe aviso todavía', function () {
+        const res = N.evaluateDueAlerts({
+          activeMember: emma,
+          members: members,
+          walks: [],
+          exemptions: [],
+          now: new Date(2026, 11, 1, 18, 0)
+        });
+        assertEqual(res.dueNotifications.length, 0, 'dueNotifications');
+        assertEqual(res.activeBanner, null, 'activeBanner');
+      });
+
+      // 19. Hijo pendiente a las 19:40 recibe aviso previo a las 20:00
+      test('19. Hijo pendiente a las 19:40 recibe aviso antes de las 20:00', function () {
+        const res = N.evaluateDueAlerts({
+          activeMember: emma,
+          members: members,
+          walks: [],
+          exemptions: [],
+          now: new Date(2026, 11, 1, 19, 40)
+        });
+        assertEqual(res.dueNotifications.length, 1, 'dueNotifications');
+        assertEqual(res.dueNotifications[0].type, 'child_warning', 'type');
+        assertEqual(res.activeBanner.urgency, 'warning', 'banner urgency');
+      });
+
+      // 20. Hijo que YA sacó a Dixie NO recibe aviso ni ultimátum
+      test('20. Hijo que ya sacó a Dixie no recibe aviso a las 19:40 ni ultimátum a las 21:50', function () {
+        const walks = [{ memberId: 'emma', dateKey: '2026-12-01', status: 'valid' }];
+        const r1 = N.evaluateDueAlerts({
+          activeMember: emma,
+          members: members,
+          walks: walks,
+          exemptions: [],
+          now: new Date(2026, 11, 1, 19, 40)
+        });
+        const r2 = N.evaluateDueAlerts({
+          activeMember: emma,
+          members: members,
+          walks: walks,
+          exemptions: [],
+          now: new Date(2026, 11, 1, 21, 50)
+        });
+        assertEqual(r1.dueNotifications.length, 0, '19:40');
+        assertEqual(r2.dueNotifications.length, 0, '21:50');
+        assertEqual(r2.activeBanner, null, 'no banner');
+      });
+
+      // 21. Hijo pendiente a las 21:50 recibe ultimátum gracioso antes de las 22:00
+      test('21. Hijo pendiente a las 21:50 recibe ultimátum gracioso personalizado', function () {
+        const res = N.evaluateDueAlerts({
+          activeMember: matias,
+          members: members,
+          walks: [],
+          exemptions: [],
+          now: new Date(2026, 11, 1, 21, 50)
+        });
+        assertEqual(res.dueNotifications.length, 1, 'dueNotifications');
+        assertEqual(res.dueNotifications[0].type, 'child_ultimatum', 'type');
+        assertEqual(res.activeBanner.urgency, 'ultimatum', 'urgency');
+        if (res.dueNotifications[0].body.indexOf('Matías') === -1 || res.dueNotifications[0].body.indexOf('3 €') === -1) {
+          throw new Error('Ultimátum no incluye nombre o penalización: ' + res.dueNotifications[0].body);
+        }
+      });
+
+      // 22. Papá a las 21:05 recibe parte exacto de quién falta; 0 avisos si todos cumplieron
+      test('22. Papá a las 21:05 recibe parte con nombres pendientes (y nada si todos cumplieron)', function () {
+        const rPending = N.evaluateDueAlerts({
+          activeMember: papa,
+          members: members,
+          walks: [{ memberId: 'clara', dateKey: '2026-12-01', status: 'valid' }],
+          exemptions: [],
+          now: new Date(2026, 11, 1, 21, 5)
+        });
+        assertEqual(rPending.dueNotifications.length, 1, 'parent alert');
+        assertEqual(rPending.dueNotifications[0].type, 'parent_report', 'type');
+        if (rPending.dueNotifications[0].body.indexOf('Emma y Matías') === -1) {
+          throw new Error('Texto inesperado en parte padres: ' + rPending.dueNotifications[0].body);
+        }
+
+        const rAllDone = N.evaluateDueAlerts({
+          activeMember: papa,
+          members: members,
+          walks: [
+            { memberId: 'emma', dateKey: '2026-12-01', status: 'valid' },
+            { memberId: 'clara', dateKey: '2026-12-01', status: 'valid' },
+            { memberId: 'matias', dateKey: '2026-12-01', status: 'valid' }
+          ],
+          exemptions: [],
+          now: new Date(2026, 11, 1, 21, 5)
+        });
+        assertEqual(rAllDone.dueNotifications.length, 0, 'all done no alert');
+      });
+
+      // 23. Anti-duplicados: una alerta ya enviada hoy no se vuelve a disparar
+      test('23. Control anti-duplicados evita repetir la misma notificación hoy', function () {
+        const sent = { '2026-12-01|emma|child_ultimatum': '2026-12-01T20:45:00Z' };
+        const res = N.evaluateDueAlerts({
+          activeMember: emma,
+          members: members,
+          walks: [],
+          exemptions: [],
+          now: new Date(2026, 11, 1, 21, 55),
+          alreadySentSet: sent
+        });
+        assertEqual(res.dueNotifications.length, 0, 'no duplicate notification');
+        if (!res.activeBanner) {
+          throw new Error('El banner en pantalla debe seguir visible aunque la notificación ya sonó');
+        }
+      });
+
+      // 24. Días fijos libres semanales (Matías: lunes [0] y miércoles [2]) no descuentan
+      test('24. Días fijos libres cada semana (Matías Lunes y Miércoles) son exentos y no descuentan', function () {
+        const matiasWeekly = Object.assign({}, matias, { exemptWeekdays: [0, 2] });
+        // Noviembre 2026: Lunes = 2,9,16,23,30 (5); Miércoles = 4,11,18,25 (4) => 9 días libres
+        const workDays = [];
+        for (let d = 1; d <= 30; d++) {
+          const wd = A.getMondayFirstDayIndex(2026, 11, d);
+          if (wd !== 0 && wd !== 2) workDays.push(d);
+        }
+        const sum = A.calculateMonthlySummary({
+          member: matiasWeekly,
+          year: 2026,
+          month: 11,
+          walks: buildWalksForDays('matias', 2026, 11, workDays, 'valid'),
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 2, 10, 0)
+        });
+        assertEqual(sum.exemptDays, 9, 'exemptDays');
+        assertEqual(sum.doneDays, 21, 'doneDays');
+        assertEqual(sum.missedDays, 0, 'missedDays');
+        assertEqual(sum.balance, 30, 'balance');
+        assertEqual(A.formatExemptWeekdays([2, 0]), 'Lunes y Miércoles', 'label');
+      });
+
+      // 25. Racha se mantiene viva cruzando un día libre semanal
+      test('25. Racha se mantiene viva al cruzar un día libre semanal fijo', function () {
+        const matiasWeekly = Object.assign({}, matias, { exemptWeekdays: [2] }); // Miércoles libre
+        // 2026-12-01 (Mar), 2026-12-02 (Mié - libre semanal), 2026-12-03 (Jue)
+        const walks = buildWalksForDays('matias', 2026, 12, [1, 3], 'valid');
+        const streak = A.calculateStreak({
+          memberId: 'matias',
+          member: matiasWeekly,
+          walks: walks,
+          exemptions: [],
+          referenceDate: new Date(2026, 11, 3, 20, 0)
+        });
+        assertEqual(streak, 2, 'streak across weekly exempt');
+      });
+
+      // 26. Avisos excluyen automáticamente a un hijo en su día libre semanal
+      test('26. Notificaciones no avisan ni incluyen en parte padres en día libre semanal', function () {
+        const customMembers = members.map(function (m) {
+          return m.id === 'matias' ? Object.assign({}, m, { exemptWeekdays: [0, 2] }) : m;
+        });
+        const matiasCustom = customMembers.find(function (m) { return m.id === 'matias'; });
+        // 2026-12-02 es Miércoles (weekday 2)
+        const childCheck = N.evaluateDueAlerts({
+          activeMember: matiasCustom,
+          members: customMembers,
+          walks: [],
+          exemptions: [],
+          now: new Date(2026, 11, 2, 21, 50)
+        });
+        assertEqual(childCheck.dueNotifications.length, 0, 'matias no ultimatum on Wed');
+        assertEqual(childCheck.activeBanner, null, 'matias no banner on Wed');
+
+        const parentCheck = N.evaluateDueAlerts({
+          activeMember: papa,
+          members: customMembers,
+          walks: [],
+          exemptions: [],
+          now: new Date(2026, 11, 2, 21, 5)
+        });
+        assertEqual(parentCheck.pendingChildren.length, 2, 'only Emma and Clara pending');
+        if (parentCheck.dueNotifications[0].body.indexOf('Matías') !== -1) {
+          throw new Error('Matías no debería salir pendiente en su día libre: ' + parentCheck.dueNotifications[0].body);
+        }
+      });
+
+      // 27. 12 opciones únicas y personalizadas en el ultimátum de las 22:00
+      test('27. Ultimátum de las 22:00 tiene 12 opciones distintas personalizadas con nombre y paga', function () {
+        assertEqual(N.FUNNY_ULTIMATUMS.length, 12, 'ultimatum count');
+        const seen = Object.create(null);
+        for (let i = 0; i < 12; i++) {
+          const msg = N.pickFunnyUltimatum(clara, i);
+          if (seen[msg.body]) {
+            throw new Error('Mensaje duplicado en opción ' + i);
+          }
+          seen[msg.body] = true;
+          if (msg.body.indexOf('Clara') === -1 || msg.body.indexOf('5 €') === -1) {
+            throw new Error('Opción ' + i + ' no personalizada: ' + msg.body);
+          }
+        }
+      });
+
+      const passed = results.filter(function (r) { return r.ok; }).length;
+      const failed = results.length - passed;
+
+      const summaryEl = document.getElementById('test-summary');
+      summaryEl.className = 'summary ' + (failed === 0 ? 'pass' : 'fail');
+      summaryEl.textContent = 'PASS: ' + passed + ' / ' + results.length + ' (' + failed + ' failed)';
+
+      document.getElementById('test-results').innerHTML = results
+        .map(function (r) {
+          return (
+            '<div class="case">' +
+            '  <div>' + r.name + (r.error ? '<br><small style="color:#b91c1c;">' + r.error + '</small>' : '') + '</div>' +
+            '  <div class="' + (r.ok ? 'ok' : 'err') + '">' + (r.ok ? 'PASS' : 'FAIL') + '</div>' +
+            '</div>'
+          );
+        })
+        .join('');
+    })();
+  </script>
+</body>
+</html>

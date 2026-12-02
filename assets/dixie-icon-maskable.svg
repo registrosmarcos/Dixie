@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGradM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+    <linearGradient id="earGradM" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#B45309" />
+      <stop offset="100%" stop-color="#78350F" />
+    </linearGradient>
+    <linearGradient id="furGradM" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed background for maskable icons -->
+  <rect x="0" y="0" width="512" height="512" fill="url(#bgGradM)" />
+  <circle cx="256" cy="252" r="154" fill="rgba(255,255,255,0.12)" />
+
+  <!-- Centered safe-zone dog icon -->
+  <g transform="translate(256, 256) scale(0.84) translate(-256, -256)">
+    <ellipse cx="146" cy="242" rx="46" ry="86" transform="rotate(14 146 242)" fill="url(#earGradM)" />
+    <ellipse cx="366" cy="242" rx="46" ry="86" transform="rotate(-14 366 242)" fill="url(#earGradM)" />
+    <ellipse cx="256" cy="246" rx="112" ry="104" fill="url(#furGradM)" />
+    <ellipse cx="256" cy="216" rx="34" ry="52" fill="#FEF3C7" opacity="0.85" />
+    <ellipse cx="256" cy="282" rx="64" ry="48" fill="#FFFBEB" />
+    <circle cx="212" cy="222" r="15" fill="#1E293B" />
+    <circle cx="207" cy="216" r="5" fill="#FFFFFF" />
+    <circle cx="300" cy="222" r="15" fill="#1E293B" />
+    <circle cx="295" cy="216" r="5" fill="#FFFFFF" />
+    <ellipse cx="210" cy="194" rx="16" ry="7" transform="rotate(-10 210 194)" fill="#D97706" />
+    <ellipse cx="302" cy="194" rx="16" ry="7" transform="rotate(10 302 194)" fill="#D97706" />
+    <path d="M234 264 C234 252, 278 252, 278 264 C278 278, 263 288, 256 288 C249 288, 234 278, 234 264 Z" fill="#1E293B" />
+    <ellipse cx="247" cy="262" rx="7" ry="3.5" fill="#64748B" opacity="0.7" />
+    <path d="M232 296 Q244 310 256 296 Q268 310 280 296" fill="none" stroke="#1E293B" stroke-width="6" stroke-linecap="round" />
+    <path d="M245 304 C245 326, 267 326, 267 304 Z" fill="#FB7185" />
+    <path d="M174 334 Q256 364 338 334 L332 362 Q256 392 180 362 Z" fill="#EF4444" />
+    <circle cx="256" cy="374" r="18" fill="#FBBF24" stroke="#B45309" stroke-width="4" />
+  </g>
+</svg>

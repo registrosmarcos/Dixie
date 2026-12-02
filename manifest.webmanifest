@@ -1,0 +1,26 @@
+{
+  "name": "App-Dixie — Paseos y Pagas",
+  "short_name": "App-Dixie",
+  "description": "Seguimiento diario de los paseos de Dixie con foto, GPS y cálculo automático de pagas.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F7FB",
+  "theme_color": "#2563EB",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./assets/dixie-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/dixie-icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -202,10 +202,15 @@
         clone(AppDixie.CONFIG.DEFAULT_SETTINGS),
         loaded.settings || {}
       );
-      state.settings.supabase = Object.assign(
-        clone(AppDixie.CONFIG.DEFAULT_SETTINGS.supabase),
-        (loaded.settings && loaded.settings.supabase) || {}
-      );
+      const defaultSupa = clone(AppDixie.CONFIG.DEFAULT_SETTINGS.supabase);
+      const savedSupa = (loaded.settings && loaded.settings.supabase) || {};
+      // If this device was previously opened in empty Local mode (e.g. iOS Home Screen icon),
+      // automatically adopt preconfigured family cloud credentials from config.js.
+      if ((!savedSupa.url || !savedSupa.anonKey) && defaultSupa.enabled && defaultSupa.url && defaultSupa.anonKey) {
+        state.settings.supabase = defaultSupa;
+      } else {
+        state.settings.supabase = Object.assign(defaultSupa, savedSupa);
+      }
       state.settings.reminders = Object.assign(
         clone(AppDixie.CONFIG.DEFAULT_SETTINGS.reminders),
         (loaded.settings && loaded.settings.reminders) || {}

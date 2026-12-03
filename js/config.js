@@ -86,9 +86,9 @@
         ntfyTopicPrefix: ''
       },
       supabase: {
-        enabled: false,
-        url: '',
-        anonKey: '',
+        enabled: true,
+        url: 'https://djyakqqqrhrrvsphewkv.supabase.co',
+        anonKey: 'sb_publishable_gKE4MvphSDuoLekJZiGoPg_kkLPxS0K',
         familyCode: 'dixie-familia'
       }
     }

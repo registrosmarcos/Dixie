@@ -111,6 +111,11 @@
     modeDot.className = 'mode-dot' + (isCloud ? ' cloud' : '');
     modeLabel.textContent = isCloud ? 'Nube (Supabase)' : 'Modo Local';
 
+    const syncBtn = document.getElementById('cloud-sync-btn');
+    if (syncBtn) {
+      syncBtn.classList.toggle('hidden', !isCloud);
+    }
+
     const adminTabBtn = document.getElementById('nav-admin');
     if (member.role === 'parent') {
       adminTabBtn.classList.remove('hidden');
@@ -2239,6 +2244,44 @@
   }
 
   /* ============================
+     CLOUD AUTO-REFRESH (iOS / PWA)
+     ============================ */
+
+  let lastCloudSyncMs = 0;
+  let cloudSyncInFlight = false;
+
+  async function refreshFromCloudIfEnabled(options) {
+    const opts = options || {};
+    const state = AppDixie.Storage.getState();
+    if (!state.settings || !state.settings.supabase || !state.settings.supabase.enabled) {
+      return;
+    }
+    const nowMs = Date.now();
+    if (cloudSyncInFlight) return;
+    if (!opts.force && nowMs - lastCloudSyncMs < 4000) return;
+
+    cloudSyncInFlight = true;
+    const btn = document.getElementById('cloud-sync-btn');
+    if (btn) btn.style.opacity = '0.5';
+
+    try {
+      await AppDixie.Storage.syncFromSupabase();
+      lastCloudSyncMs = Date.now();
+      renderApp();
+      if (!opts.silent) {
+        showToast('Datos actualizados desde la nube', 'success');
+      }
+    } catch (err) {
+      if (!opts.silent) {
+        showToast('No se pudo actualizar: ' + (err.message || 'Sin conexión'), 'error');
+      }
+    } finally {
+      cloudSyncInFlight = false;
+      if (btn) btn.style.opacity = '1';
+    }
+  }
+
+  /* ============================
      BOOT
      ============================ */
 
@@ -2246,6 +2289,7 @@
     registerServiceWorkerIfSupported();
     await AppDixie.Storage.init();
     await applyMagicSetupFromHashIfPresent();
+    lastCloudSyncMs = Date.now();
 
     // Restore last logged-in user if valid
     try {
@@ -2254,6 +2298,23 @@
         ui.activeMemberId = savedId;
       }
     } catch (e) {}
+
+    const syncBtn = document.getElementById('cloud-sync-btn');
+    if (syncBtn) {
+      syncBtn.addEventListener('click', function () {
+        refreshFromCloudIfEnabled({ silent: false, force: true });
+      });
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        refreshFromCloudIfEnabled({ silent: true, force: false });
+      }
+    });
+
+    global.addEventListener('pageshow', function () {
+      refreshFromCloudIfEnabled({ silent: true, force: false });
+    });
 
     document.getElementById('switch-profile-btn').addEventListener('click', function () {
       ui.activeMemberId = null;
